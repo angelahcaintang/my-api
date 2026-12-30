@@ -24,8 +24,28 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v5
-      - run: docker build -t ghcr.io/angelahcaintang/my-api:latest .
+      - run: docker build --build-arg COMMIT=${{ github.sha }} -t ghcr.io/angelahcaintang/my-api:latest .
       - if: github.ref == 'refs/heads/main'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
           docker push ghcr.io/angelahcaintang/my-api:latest
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to Render
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: curl -fsS -X POST "$HOOK"
+      - name: Health check
+        run: |
+          for i in $(seq 1 40); do
+            if curl -fsS --max-time 60 https://my-api-qf2e.onrender.com/health | grep -q "$GITHUB_SHA"; then
+              echo "New version is live"
+              exit 0
+            fi
+            sleep 15
+          done
+          exit 1
